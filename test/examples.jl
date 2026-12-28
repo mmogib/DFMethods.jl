@@ -92,6 +92,72 @@ end
     @test x ≈ [1 / 3, 0.75]
 end
 
+@testset "AndersonUpdate" begin
+    ex = _EXAMPLES["anderson_update.jl"]
+    @test ex.alg.iterate_update isa ex.AndersonUpdate
+    @test_throws ArgumentError ex.AndersonUpdate(; m = 0)
+    @test_throws ArgumentError ex.AndersonUpdate(; b = 0)
+    @test_throws ArgumentError ex.AndersonUpdate(; c = -1)
+
+    @testset "weights" begin
+        w = ex.simplex_weights
+        @test w([1.0 0.0; 0.0 4.0]) ≈ [0.8, 0.2]                  # r = (1,0), (0,2)
+        @test w([1.0 2.0; 2.0 4.0]) ≈ [1.0, 0.0]                  # r = 1, 2: a₂ ≥ 0 binds
+        @test w([1.0 -1.0; -1.0 1.0]) ≈ [0.5, 0.5] atol = 1e-6    # r = 1, -1
+        @test w(zeros(2, 2)) == [0.0, 0.0]
+        # Optimality on random data: Ga ≥ a'Ga in every component.
+        rng = Random.MersenneTwister(1)
+        for _ in 1:20
+            R = randn(rng, 6, 4) .+ 1
+            G = R' * R
+            a = w(G)
+            @test all(>=(0), a) && sum(a) ≈ 1
+            @test minimum(G * a) >= dot(a, G, a) - 1e-6
+        end
+    end
+
+    @testset "one step, accepted and rejected" begin
+        # v₀ = (1, 0) from x₀ = 0, then v₁ = (1, 2): r₀ = (1, 0), r₁ = (0, 2),
+        # a = (0.8, 0.2), x^a = (0.2, 0), r^a = (0.8, 0.4), ‖x^a − v₁‖ ≈ 2.15.
+        for (c, x2) in (10.0 => [0.28, 0.04], 1.0 => [1.0, 2.0])
+            rule  = ex.AndersonUpdate(DirectUpdate(); c)
+            state = DFMethods.init_state(rule, nothing, zeros(2), nothing)
+            x     = zeros(2)
+            DFMethods.update_iterate!(x, rule, (; z = [1.0, 0.0], set = RealSpace(), k = 0, state))
+            @test x == [1.0, 0.0]
+            DFMethods.update_iterate!(x, rule, (; z = [1.0, 2.0], set = RealSpace(), k = 1, state))
+            @test x ≈ x2 atol = 1e-8
+            @test state.n_accepted == (c == 10.0)
+        end
+    end
+
+    @testset "feasible iterates, solution, inertia warning" begin
+        @test_logs CommonSolve.init(ex.prob, ex.alg)
+        @test_logs (:warn, r"assumes no inertia") CommonSolve.init(
+            ex.prob, DFProjection(; iterate_update = ex.AndersonUpdate()))
+        cache = CommonSolve.init(ex.prob, ex.alg; verbose = false)
+        viol  = 0.0
+        while !cache.inner.done
+            CommonSolve.step!(cache)
+            x    = cache.inner.x
+            viol = max(viol, norm(x - clamp.(x, 0, 1)))
+        end
+        @test viol <= 1e-10
+        @test cache.inner.iterate_update_state.n_accepted > 0
+        @test ex.sol.u ≈ ex.u_star atol = 1e-5
+    end
+
+    @testset "Float32" begin
+        prob = SciMLBase.NonlinearProblem((u, p) -> u .+ u .^ 3 .- 0.5f0, ones(Float32, 5))
+        sol  = solve(prob, ex.alg; abstol = 1e-4)
+        @test sol.retcode == SciMLBase.ReturnCode.Success
+        @test eltype(sol.u) === Float32
+    end
+
+    # No claim about speed: the acceleration does not help on every problem.
+    @test ex.sol_plain.retcode == SciMLBase.ReturnCode.Success
+end
+
 @testset "NesterovInertia: schedule" begin
     ex = _EXAMPLES["mainge_inertia.jl"]
     @test ex.alg.inertial isa ex.NesterovInertia

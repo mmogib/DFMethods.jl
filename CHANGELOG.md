@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `x_{k+1} = P_X(w_k − γ·λ_k F(z_k))` with `γ ∈ (0, 2)`. Every iterate
   lies in `X`, at the cost of one projection onto `X` per iteration.
   Select it with `DFProjection(; iterate_update = ProjectedUpdate())`.
+- **`examples/anderson_update.jl`**: Anderson acceleration as an iterate
+  update that wraps another one. An example, not part of the package.
 
 ### Fixed
 

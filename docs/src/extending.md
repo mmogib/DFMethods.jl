@@ -436,6 +436,10 @@ See `examples/mann_iteration.jl` for the full runnable file. The classical
 schedule `α_k = 1/(k + 2)` ([Mann 1953](https://doi.org/10.1090/S0002-9939-1953-0054846-3))
 plugs in as `MannIteration(k -> 1/(k + 2))`.
 
+An update can also wrap another one. See `examples/anderson_update.jl`,
+which adds Anderson acceleration to `ProjectedUpdate`. It does not help on
+every problem, so compare it with the plain update on yours.
+
 ## 4. Inertial rule
 
 The inertial step (step 1 of the algorithm) is governed by an
