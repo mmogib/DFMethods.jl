@@ -208,6 +208,21 @@ Each allows at most `maxbt = 50` backtracks per iteration. Set the limit on
 the line search, or with `DFProjection(; maxbt)`, which takes precedence. For
 a custom line search, set it on the line search itself.
 
+The choice of $\gamma_k$ affects the worst-case bound on
+$\min_{i<k} \|F(x_i)\|$. Suppose $F$ is Lipschitz continuous with
+$F(x)^\top(x - x^*) \ge 0$ for all $x$, the direction satisfies the
+contract in §2, and the solver uses [`ProjectedUpdate`](@ref) with
+[`NoInertial`](@ref). Then:
+
+| Line search | Bound | Reason |
+|---|---|---|
+| [`ConstantBacktrack`](@ref) | $O(1/\sqrt{k})$ | each step reduces $\|x - x^*\|^2$ by at least a multiple of $\|F(x_k)\|^2$ |
+| [`AdaptiveClampedBacktrack`](@ref) | $O(1/\sqrt{k})$ | same, with a constant that shrinks with `lo` |
+| [`ResidualNormBacktrack`](@ref) (default) | $O(1/k^{1/4})$ | $\gamma_k \to 0$, so the reduction is only a multiple of $\|F(x_k)\|^4$ |
+
+These are upper bounds, not predictions of which one is faster on a given
+problem.
+
 ### Custom line search
 
 A user-defined line search subtypes `LineSearch.AbstractLineSearchAlgorithm`,
