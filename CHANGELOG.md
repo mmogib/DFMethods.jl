@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the nonnegative orthant, which now converges). The loop is now followed by
   one projection onto `X`. **Iteration counts and iterates on constrained
   problems can differ from v0.3.3**; unconstrained problems are unaffected.
+- **`DFProjection(; maxbt)` now takes effect.** It was stored but never
+  reached the line search. An explicit value replaces the limit of a
+  built-in line search. For any other line search it is ignored with a
+  warning. Without it, the line search keeps its own limit, as before. The
+  `maxbt` field holds the limit in effect, or `nothing` if the line search
+  has none.
 
 ## [0.3.3] — 2026-06-09
 

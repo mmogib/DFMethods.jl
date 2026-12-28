@@ -38,7 +38,7 @@ The constraint set lives on the **problem**, not on the algorithm — see
 - `stopping::AbstractStoppingCriterion` — full stopping rule. If not supplied, built from the knobs above as `AnyOf(AbsResidualTol(abstol)[, RelResidualTol(reltol)], MaxIters(maxiters)[, MaxTime(maxtime)])` — the bracketed criteria appear only when `reltol > 0` / `maxtime` is finite.
 - `ζ::Float64`                         — approximate-projection tolerance factor used by `SolodovSvaiterProjection`. Default: `0.5`.
 - `inner_maxiter::Int`                 — max inner-projection iterations (Dykstra). Default: `500`.
-- `maxbt::Int`                         — max line-search backtracks per iteration. Default: `50`.
+- `maxbt::Union{Nothing,Int}`          — max line-search backtracks per iteration. If given, it replaces the `maxbt` of a built-in line search; for any other line search it is ignored with a warning, so set the limit on the line search itself. If not given, the line search keeps its own limit (`50` for the built-in ones). The field stores the limit in effect, or `nothing` if the line search has no `maxbt`.
 - `callbacks::Vector{<:AbstractCallback}` — observer callbacks fired during the solve. Default: empty.
 
 # Stopping criteria
@@ -69,7 +69,7 @@ struct DFProjection{Dir<:AbstractSearchDirection,
     auto_stopping::Bool
     ζ::Float64
     inner_maxiter::Int
-    maxbt::Int
+    maxbt::Union{Nothing, Int}
     iterate_update::IU
     callbacks::CB
 end
@@ -85,10 +85,12 @@ function DFProjection(;
         stopping::Union{Nothing, AbstractStoppingCriterion} = nothing,
         ζ::Real          = 0.5,
         inner_maxiter::Int = 500,
-        maxbt::Int       = 50,
+        maxbt::Union{Nothing, Int} = nothing,
         iterate_update = SolodovSvaiterProjection(),
         callbacks::Vector{<:AbstractCallback} = AbstractCallback[],
     )
+    linesearch = _with_maxbt(linesearch, maxbt)
+    maxbt      = _own_maxbt(linesearch)      # the limit in effect
     auto = stopping === nothing
     stop = auto ? _default_stopping(abstol, reltol, maxiters, maxtime) : stopping
     return DFProjection(direction, linesearch, inertial,

@@ -770,6 +770,51 @@ end
             sol = CommonSolve.solve!(cache, u, du)
             @test sol.retcode == SciMLBase.ReturnCode.Failure
         end
+
+        @testset "DFProjection maxbt reaches the line search" begin
+            # Defaults, and a limit set on the line search, are unchanged.
+            @test DFProjection().maxbt == 50
+            @test DFProjection().linesearch === ResidualNormBacktrack()
+            alg = DFProjection(; linesearch = ConstantBacktrack(maxbt = 5))
+            @test alg.maxbt == alg.linesearch.maxbt == 5
+
+            # An explicit maxbt replaces only the limit.
+            for ls in (ConstantBacktrack(σ = 0.02, ρ = 0.5),
+                       ResidualNormBacktrack(σ = 0.02, ρ = 0.5),
+                       AdaptiveClampedBacktrack(σ = 0.02, ρ = 0.5, lo = 0.1, Δ_init = 3.0))
+                alg = DFProjection(; linesearch = ls, maxbt = 7)
+                @test typeof(alg.linesearch) === typeof(ls)
+                @test alg.maxbt == alg.linesearch.maxbt == 7
+                for name in fieldnames(typeof(ls))
+                    name === :maxbt && continue
+                    @test getfield(alg.linesearch, name) == getfield(ls, name)
+                end
+            end
+            @test_throws ArgumentError DFProjection(; maxbt = -1)
+
+            # F(u) = 100u with d₀ = -F(u₀) needs α < 0.01, i.e. 10 backtracks
+            # at ρ = 0.6, so a limit of 2 fails and the default succeeds.
+            prob = SciMLBase.NonlinearProblem((u, p) -> 100 .* u, [1.0, 1.0])
+            for kw in ((;), (; abstol = 1e-4))      # abstol rebuilds the algorithm
+                cache = CommonSolve.init(prob, DFProjection(; maxbt = 2); verbose = false, kw...)
+                CommonSolve.step!(cache)
+                @test cache.inner.retcode === :LineSearchFailed
+                @test cache.inner.n_evals == 5      # F(x₀), F(w₀), 3 trial points
+            end
+            cache = CommonSolve.init(prob, DFProjection(); verbose = false)
+            CommonSolve.step!(cache)
+            @test cache.inner.retcode !== :LineSearchFailed
+            @test cache.inner.n_evals == 13         # F(x₀), F(w₀), 11 trial points
+
+            # Line searches we cannot rebuild: warn, and warn only once.
+            other = LineSearch.NoLineSearch()
+            @test_logs DFProjection(; linesearch = other)
+            alg = @test_logs (:warn, r"ignored for NoLineSearch") DFProjection(;
+                linesearch = other, maxbt = 7)
+            @test alg.linesearch === other
+            @test alg.maxbt === nothing
+            @test_logs DFMethods._alg_with_overrides(alg, 1e-4, 0.0, 2000, Inf)
+        end
     end
 
     # ========================================================================

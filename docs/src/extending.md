@@ -204,6 +204,10 @@ ResidualNormBacktrack(; σ=0.01, ρ=0.6)           # γ_k = ‖F(z)‖
 AdaptiveClampedBacktrack(; σ=0.01, ρ=0.6, lo=1e-4, Δ_init=10.0)
 ```
 
+Each allows at most `maxbt = 50` backtracks per iteration. Set the limit on
+the line search, or with `DFProjection(; maxbt)`, which takes precedence. For
+a custom line search, set it on the line search itself.
+
 ### Custom line search
 
 A user-defined line search subtypes `LineSearch.AbstractLineSearchAlgorithm`,
