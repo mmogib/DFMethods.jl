@@ -29,6 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning. Without it, the line search keeps its own limit, as before. The
   `maxbt` field holds the limit in effect, or `nothing` if the line search
   has none.
+- **`examples/nonmonotone_armijo.jl` could diverge.** Its acceptance rule
+  did not enforce the separation `−F(z)ᵀd > 0` that the default iterate
+  update needs. It now does.
+- The demos in `examples/mprpl_direction.jl` and
+  `examples/nonmonotone_armijo.jl` stopped at the iteration cap. They now
+  use a problem that is strongly monotone, and converge.
+
+### Tests
+
+- Every file in `examples/` now runs as part of the test suite.
 
 ## [0.3.3] — 2026-06-09
 

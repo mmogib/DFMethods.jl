@@ -240,7 +240,9 @@ CommonSolve.solve!(cache::NonmonotoneCache, u, du)    = ...  # backtrack + histo
 
 The acceptance rule replaces the LHS reference value with the maximum
 ``\|F\|^2`` over the most recent `M` accepted residuals; monotone Armijo
-is recovered by `M = 1`. See `examples/nonmonotone_armijo.jl` for the
+is recovered by `M = 1`. The rule also requires the separation
+``-F(z)^\top d \ge \sigma \alpha \|d\|^2`` that the default iterate update
+relies on (see §3). See `examples/nonmonotone_armijo.jl` for the
 full runnable file.
 
 Line-search rules from the broader SciML ecosystem (e.g.

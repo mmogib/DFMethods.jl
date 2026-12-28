@@ -1578,4 +1578,12 @@ end
         end
     end
 
+    # ========================================================================
+    # Files in examples/
+    # ========================================================================
+
+    @testset "Examples" begin
+        include("examples.jl")
+    end
+
 end  # @testset "DFMethods.jl"

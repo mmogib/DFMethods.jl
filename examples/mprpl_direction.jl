@@ -67,15 +67,19 @@ function DFMethods.direction!(d, ::MPRPL, ctx)
     return d
 end
 
-# ── Demo: Dai P2 — F(u) = u - sin(u), solution u* = 0 ──────────────────
-F(u, p) = u .- sin.(u)
+# ── Demo: F(u) = c .* u - sin(u) with 2 ≤ cᵢ ≤ 5, solution u* = 0 ──────
+#
+# Strongly monotone. With c = 1 the Jacobian vanishes at u* and this
+# direction converges only sublinearly.
+c = range(2, 5; length = 100)
+F(u, p) = c .* u .- sin.(u)
 prob    = NonlinearProblem(F, ones(100))
 alg     = DFProjection(; direction = MPRPL(),
                          abstol    = 1e-6,
                          maxiters  = 1000)
 
 sol = solve(prob, alg)
-println("MPRPL direction on Dai P2 (n = 100):")
+println("MPRPL direction on F(u) = c .* u - sin(u) (n = 100):")
 println("  retcode = ", sol.retcode)
 println("  ‖u‖     = ", round(norm(sol.u); digits = 10))
 println("  iters   = ", sol.stats.nsteps)
