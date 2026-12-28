@@ -78,6 +78,9 @@ Each call to the driver's `step!` performs the following six operations.
      with $\lambda_k = F(z_k)^\top(w_k - z_k) / \|F(z_k)\|^2$ and
      $\epsilon_k = \tfrac{1}{2}\zeta^2 \|\lambda_k F(z_k)\|^2$.
    - [`DirectUpdate`](@ref) sets $x_{k+1} = P_X(z_k)$.
+   - [`ProjectedUpdate`](@ref)`(; γ)` sets
+     $x_{k+1} = P_X\!\bigl(w_k - \gamma \lambda_k F(z_k)\bigr)$ with
+     $\gamma \in (0, 2)$, so every iterate lies in $X$.
    - [`HalpernUpdate`](@ref)`(β)` sets
      $x_{k+1} = P_X\!\bigl(\beta\, x_0 + (1-\beta)\, z_k\bigr)$ (with
      $\beta$ a scalar or a schedule $k \mapsto \beta(k)$).
@@ -91,7 +94,7 @@ Each call to the driver's `step!` performs the following six operations.
 | Search direction      | [`AbstractSearchDirection`](@ref)   | [`SpectralThreeTerm`](@ref)                                              |
 | Line search           | `LineSearch.AbstractLineSearchAlgorithm` | [`ConstantBacktrack`](@ref), [`ResidualNormBacktrack`](@ref), [`AdaptiveClampedBacktrack`](@ref) |
 | Inertial rule         | [`AbstractInertialRule`](@ref)      | [`Inertial`](@ref), [`NoInertial`](@ref)                                 |
-| Iterate update        | [`AbstractIterateUpdate`](@ref)     | [`SolodovSvaiterProjection`](@ref), [`DirectUpdate`](@ref), [`HalpernUpdate`](@ref) |
+| Iterate update        | [`AbstractIterateUpdate`](@ref)     | [`SolodovSvaiterProjection`](@ref), [`DirectUpdate`](@ref), [`ProjectedUpdate`](@ref), [`HalpernUpdate`](@ref) |
 | Stopping / observers  | [`AbstractCallback`](@ref)          | [`AbsResidualTol`](@ref), [`MaxIters`](@ref), [`HistoryCallback`](@ref), [`LoggingCallback`](@ref), … |
 
 The constraint set is a property of the **problem**, not the algorithm —

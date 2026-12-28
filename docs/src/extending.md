@@ -325,17 +325,19 @@ The `ctx` NamedTuple here has 11 fields (`w`, `d`, `α`, `z`, `Fw`, `Fz`,
 `set`, `k`, `ζ`, `inner_maxiter`, `state`); see *Preliminaries* above for
 the full table and the per-iteration ordering.
 
-Three built-in strategies ship:
+Four built-in strategies ship:
 
 | Strategy                          | Update rule                                                  |
 |-----------------------------------|---------------------------------------------------------------|
 | [`SolodovSvaiterProjection`](@ref) (default) | $x_{k+1} = \tilde P_{X \cap H_k}(w - \lambda_k F(z);\, \varepsilon_k)$ |
 | [`DirectUpdate`](@ref)            | $x_{k+1} = P_X(z_k)$                                          |
+| [`ProjectedUpdate`](@ref)`(; γ)`  | $x_{k+1} = P_X(w - \gamma \lambda_k F(z))$, $\gamma \in (0, 2)$     |
 | [`HalpernUpdate`](@ref)`(β)`      | $x_{k+1} = \beta\, x_0 + (1-\beta)\, z_k$ (scalar or schedule) |
 
 `SolodovSvaiterProjection` implements the hyperplane projection scheme
 of [Solodov & Svaiter (1999)](https://doi.org/10.1137/S0363012997317475).
-`DirectUpdate` is the simplest baseline. `HalpernUpdate` admits both a
+`DirectUpdate` is the simplest baseline. `ProjectedUpdate` needs only one
+projection onto $X$ per iteration and keeps every iterate in $X$. `HalpernUpdate` admits both a
 constant $\beta$ and a callable schedule $k \mapsto \beta(k)$ such as
 $\beta(k) = 1/(k+2)$ for the classical
 [Halpern (1967)](https://doi.org/10.1090/S0002-9904-1967-11864-0)

@@ -44,7 +44,7 @@ export
 
     # iterate_updates.jl
     AbstractIterateUpdate,
-    SolodovSvaiterProjection, DirectUpdate, HalpernUpdate,
+    SolodovSvaiterProjection, DirectUpdate, ProjectedUpdate, HalpernUpdate,
     update_iterate!,
 
     # types.jl (callback API)

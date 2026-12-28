@@ -5,6 +5,24 @@ All notable changes to **DFMethods.jl** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`ProjectedUpdate(; γ = 1.0)` iterate-update strategy**:
+  `x_{k+1} = P_X(w_k − γ·λ_k F(z_k))` with `γ ∈ (0, 2)`. Every iterate
+  lies in `X`, at the cost of one projection onto `X` per iteration.
+  Select it with `DFProjection(; iterate_update = ProjectedUpdate())`.
+  The default update is unchanged.
+
+### Known issues
+
+- The default `SolodovSvaiterProjection` can produce iterates outside `X`.
+  If `F` is monotone only on `X` and a trial point leaves `X`, then
+  `X ∩ H_k` can be empty and the solve can fail (example: the nonsmooth
+  logarithmic equation on the nonnegative orthant). `ProjectedUpdate`
+  solves that example.
+
 ## [0.3.3] — 2026-06-09
 
 ### Added

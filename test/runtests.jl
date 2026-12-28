@@ -595,6 +595,107 @@ end
     end
 
     # ========================================================================
+    # ProjectedUpdate and feasibility of the iterates x_k ∈ X
+    # ========================================================================
+
+    @testset "ProjectedUpdate" begin
+        @testset "Construction" begin
+            @test ProjectedUpdate() isa AbstractIterateUpdate
+            @test ProjectedUpdate().γ == 1.0
+            @test ProjectedUpdate(; γ = 1.7).γ == 1.7
+            for γ in (0.0, 2.0, -0.5, NaN)
+                @test_throws ArgumentError ProjectedUpdate(; γ)
+            end
+        end
+
+        @testset "One step equals P_X(w − γλF(z))" begin
+            w, z, Fz = [1.0, 0.2], [0.5, -0.4], [1.0, 2.0]
+            set = BoxSet([0.0, 0.0], [1.0, 1.0])
+            # λ = F(z)'(w − z)/‖F(z)‖² = 1.7/5 = 0.34
+            for γ in (0.5, 1.0, 1.5)
+                rule  = ProjectedUpdate(; γ)
+                state = DFMethods.init_state(rule, nothing, w, nothing)
+                x_new = similar(w)
+                DFMethods.update_iterate!(x_new, rule, (; w, z, Fz, set, state))
+                @test x_new ≈ project(w .- γ * 0.34 .* Fz, set)
+            end
+        end
+
+        @testset "Agrees with SolodovSvaiterProjection on RealSpace at γ = 1" begin
+            f(u, p) = u .+ sin.(u)
+            prob = SciMLBase.NonlinearProblem(f, [0.7, -0.3, 0.5])
+            a = solve(prob, DFProjection(; iterate_update = ProjectedUpdate()))
+            b = solve(prob, DFProjection())
+            @test a.retcode == b.retcode == SciMLBase.ReturnCode.Success
+            @test a.stats.nsteps == b.stats.nsteps
+            @test a.u ≈ b.u atol = 1e-12
+        end
+
+        @testset "Element type is preserved" begin
+            f(u, p) = u .- 0.5f0
+            prob = SciMLBase.NonlinearProblem(f, Float32[1, 0]; lb = zeros(Float32, 2),
+                                              ub = ones(Float32, 2))
+            sol = solve(prob, DFProjection(; iterate_update = ProjectedUpdate(), abstol = 1e-4))
+            @test sol.retcode == SciMLBase.ReturnCode.Success
+            @test eltype(sol.u) === Float32
+        end
+
+        # Step manually so that every iterate is checked, not just sol.u.
+        function run_tracked(f, x0, set, alg)
+            prob  = ConstrainedNonlinearProblem(SciMLBase.NonlinearProblem(f, x0), set)
+            cache = CommonSolve.init(prob, alg; verbose = false)
+            viol  = 0.0
+            while !cache.inner.done
+                CommonSolve.step!(cache)
+                x    = cache.inner.x
+                viol = max(viol, norm(x - project(x, set)))
+            end
+            return (; viol, retcode = cache.inner.retcode, k = cache.inner.k,
+                      x = cache.inner.x)
+        end
+
+        # Nonsmooth logarithmic equation on the nonnegative orthant. F is
+        # monotone on X but not outside it, and x* = 0 is on the boundary.
+        flog(u, p) = log.(abs.(u) .+ 1) .- u ./ length(u)
+        n       = 1000
+        orthant = BoxSet(zeros(n), fill(Inf, n))
+        x0s     = ["ones"  => ones(n),
+                   "tenth" => fill(0.1, n),
+                   "ends"  => vcat(1 - 1/n, fill(0.1, n - 2), 1 - 1/n),
+                   "1/i"   => [1.0 / i for i in 1:n]]
+
+        @testset "Iterates stay in X: nonsmooth logarithmic, x0 = $name" for (name, x0) in x0s
+            for inertial in (Inertial(0.25), NoInertial()), γ in (1.0, 1.7)
+                r = run_tracked(flog, x0, orthant,
+                                DFProjection(; iterate_update = ProjectedUpdate(; γ), inertial))
+                @test r.viol == 0
+                @test r.retcode === :Success
+                @test norm(flog(r.x, nothing)) <= 1e-6
+            end
+            # Known limitation of the default rule: z_k leaves X, X ∩ H_k is
+            # empty, and the iterates drift out of X.
+            r = run_tracked(flog, x0, orthant, DFProjection(; maxiters = 50))
+            @test_broken r.viol <= 1e-10
+            @test_broken r.retcode === :Success
+        end
+
+        @testset "Iterates stay in X: solution on the boundary of a CappedBox" begin
+            m   = 20
+            B   = SymTridiagonal(fill(2.5, m), fill(-1.0, m - 1))
+            f(u, p) = B * (u .- 0.25)              # x* = 0.25·1, Σx* = 5
+            x0  = vcat(ones(5), zeros(15))
+            box = BoxSet(zeros(m), ones(m))
+            for set in (CappedBox(0.0, 1.0, 5.0), Intersection(box, HalfSpace(ones(m), 5.0)))
+                r = run_tracked(f, x0, set, DFProjection(; iterate_update = ProjectedUpdate()))
+                @test r.retcode === :Success
+                @test r.k > 0
+                @test r.viol <= 1e-9
+                @test r.x ≈ fill(0.25, m) atol = 1e-5
+            end
+        end
+    end
+
+    # ========================================================================
     # v0.2 line searches (Section B) — LineSearch.jl-aligned
     # ========================================================================
 

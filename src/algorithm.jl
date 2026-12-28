@@ -10,7 +10,7 @@
 #                       early-stop if ‖F_z‖ ≤ ε AND z_k ∈ X
 #   6. Iterate update:  x_{k+1} via the supplied AbstractIterateUpdate
 #                       (default SolodovSvaiterProjection — hyperplane projection;
-#                        alternatives: DirectUpdate, HalpernUpdate).
+#                        alternatives: DirectUpdate, ProjectedUpdate, HalpernUpdate).
 
 # ============================================================================
 # DFProjection: concrete algorithm
@@ -30,7 +30,7 @@ The constraint set lives on the **problem**, not on the algorithm — see
 - `direction::AbstractSearchDirection` — search-direction rule. Default: `SpectralThreeTerm()`.
 - `linesearch::LineSearch.AbstractLineSearchAlgorithm` — line search. Default: `ResidualNormBacktrack()`.
 - `inertial::AbstractInertialRule`     — inertial rule. Default: `Inertial(0.25)`.
-- `iterate_update::AbstractIterateUpdate` — post-line-search iterate update strategy. Default: `SolodovSvaiterProjection()`. Alternatives: `DirectUpdate()`, `HalpernUpdate(β)`.
+- `iterate_update::AbstractIterateUpdate` — post-line-search iterate update strategy. Default: `SolodovSvaiterProjection()`. Alternatives: `DirectUpdate()`, `ProjectedUpdate()`, `HalpernUpdate(β)`.
 - `abstol::Float64`                    — absolute residual tolerance used to build the default stopping. Default: `1e-6`.
 - `reltol::Float64`                    — relative residual tolerance (target `‖F(z_k)‖ ≤ reltol·‖F(x_0)‖`) used to build the default stopping. `0` disables it. Default: `0.0`.
 - `maxiters::Int`                      — outer-iteration cap used to build the default stopping. Default: `2000`.
