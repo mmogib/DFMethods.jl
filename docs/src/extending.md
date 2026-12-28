@@ -335,9 +335,11 @@ Four built-in strategies ship:
 | [`HalpernUpdate`](@ref)`(β)`      | $x_{k+1} = \beta\, x_0 + (1-\beta)\, z_k$ (scalar or schedule) |
 
 `SolodovSvaiterProjection` implements the hyperplane projection scheme
-of [Solodov & Svaiter (1999)](https://doi.org/10.1137/S0363012997317475).
-`DirectUpdate` is the simplest baseline. `ProjectedUpdate` needs only one
-projection onto $X$ per iteration and keeps every iterate in $X$. `HalpernUpdate` admits both a
+of [Solodov & Svaiter (1999)](https://doi.org/10.1137/S0363012997317475),
+and finishes with a projection onto $X$ so that every iterate lies in $X$.
+`DirectUpdate` is the simplest baseline. `ProjectedUpdate` also keeps every
+iterate in $X$, with only one projection onto $X$ per iteration.
+`HalpernUpdate` admits both a
 constant $\beta$ and a callable schedule $k \mapsto \beta(k)$ such as
 $\beta(k) = 1/(k+2)$ for the classical
 [Halpern (1967)](https://doi.org/10.1090/S0002-9904-1967-11864-0)

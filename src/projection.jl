@@ -26,6 +26,10 @@ Approximate projection of `target` onto ``X \\cap H`` with
 (`p_buf`, `q_buf`, `scratch`, `out_prev`) are pre-allocated by the
 caller (typically the algorithm cache). Stops when
 ``\\|y - y_{\\text{prev}}\\|^2 \\le \\epsilon`` or `maxiter` reached.
+
+The last operation is a projection onto `X`, so `out` lies in `X` to the
+accuracy of `project!`, even if the loop stops early or ``X \\cap H`` is
+empty. The halfspace constraint may then hold only approximately.
 """
 function approx_project_X_halfspace!(out::AbstractVector,
                                      target::AbstractVector,
@@ -81,6 +85,10 @@ function approx_project_X_halfspace!(out::AbstractVector,
         end
         diff_sq <= ε && break
     end
+
+    # The loop ends on the halfspace step, which can leave X. Finish on X.
+    copyto!(scratch, out)
+    project!(out, scratch, X)
     return out
 end
 

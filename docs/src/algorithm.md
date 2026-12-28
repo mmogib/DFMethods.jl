@@ -76,7 +76,9 @@ Each call to the driver's `step!` performs the following six operations.
      x_{k+1} = \tilde P_{X \cap H_k}\!\bigl(w_k - \lambda_k F(z_k);\ \epsilon_k\bigr),
      ```
      with $\lambda_k = F(z_k)^\top(w_k - z_k) / \|F(z_k)\|^2$ and
-     $\epsilon_k = \tfrac{1}{2}\zeta^2 \|\lambda_k F(z_k)\|^2$.
+     $\epsilon_k = \tfrac{1}{2}\zeta^2 \|\lambda_k F(z_k)\|^2$. The inexact
+     projection $\tilde P$ ends with a projection onto $X$, so
+     $x_{k+1} \in X$.
    - [`DirectUpdate`](@ref) sets $x_{k+1} = P_X(z_k)$.
    - [`ProjectedUpdate`](@ref)`(; γ)` sets
      $x_{k+1} = P_X\!\bigl(w_k - \gamma \lambda_k F(z_k)\bigr)$ with

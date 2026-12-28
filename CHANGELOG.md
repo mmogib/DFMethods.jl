@@ -13,15 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `x_{k+1} = P_X(w_k − γ·λ_k F(z_k))` with `γ ∈ (0, 2)`. Every iterate
   lies in `X`, at the cost of one projection onto `X` per iteration.
   Select it with `DFProjection(; iterate_update = ProjectedUpdate())`.
-  The default update is unchanged.
 
-### Known issues
+### Fixed
 
-- The default `SolodovSvaiterProjection` can produce iterates outside `X`.
-  If `F` is monotone only on `X` and a trial point leaves `X`, then
-  `X ∩ H_k` can be empty and the solve can fail (example: the nonsmooth
-  logarithmic equation on the nonnegative orthant). `ProjectedUpdate`
-  solves that example.
+- **The default `SolodovSvaiterProjection` now keeps every iterate in `X`.**
+  Its inner Dykstra loop ended on the halfspace step, so iterates could lie
+  outside `X`. If `F` is monotone only on `X`, `X ∩ H_k` could also be empty
+  and the solve could fail (example: the nonsmooth logarithmic equation on
+  the nonnegative orthant, which now converges). The loop is now followed by
+  one projection onto `X`. **Iteration counts and iterates on constrained
+  problems can differ from v0.3.3**; unconstrained problems are unaffected.
 
 ## [0.3.3] — 2026-06-09
 

@@ -672,11 +672,11 @@ end
                 @test r.retcode === :Success
                 @test norm(flog(r.x, nothing)) <= 1e-6
             end
-            # Known limitation of the default rule: z_k leaves X, X ∩ H_k is
-            # empty, and the iterates drift out of X.
+            # Default rule: z_k leaves X and X ∩ H_k is empty, so only the
+            # final projection onto X keeps the iterates feasible.
             r = run_tracked(flog, x0, orthant, DFProjection(; maxiters = 50))
-            @test_broken r.viol <= 1e-10
-            @test_broken r.retcode === :Success
+            @test r.viol == 0
+            @test r.retcode === :Success
         end
 
         @testset "Iterates stay in X: solution on the boundary of a CappedBox" begin
@@ -685,8 +685,9 @@ end
             f(u, p) = B * (u .- 0.25)              # x* = 0.25·1, Σx* = 5
             x0  = vcat(ones(5), zeros(15))
             box = BoxSet(zeros(m), ones(m))
-            for set in (CappedBox(0.0, 1.0, 5.0), Intersection(box, HalfSpace(ones(m), 5.0)))
-                r = run_tracked(f, x0, set, DFProjection(; iterate_update = ProjectedUpdate()))
+            for set in (CappedBox(0.0, 1.0, 5.0), Intersection(box, HalfSpace(ones(m), 5.0))),
+                rule in (ProjectedUpdate(), SolodovSvaiterProjection())
+                r = run_tracked(f, x0, set, DFProjection(; iterate_update = rule))
                 @test r.retcode === :Success
                 @test r.k > 0
                 @test r.viol <= 1e-9
@@ -808,6 +809,16 @@ end
             @test all(-1.0 .<= out .<= 1.0)
             @test sum(out) <= 1.0 + 1e-6
             @test out ≈ [0.5, 0.5] atol=1e-4
+        end
+
+        @testset "Result lies in X when X ∩ H is empty" begin
+            # [0, 1]² and {x : x₁ + x₂ ≤ -1} do not intersect.
+            box = BoxSet([0.0, 0.0], [1.0, 1.0])
+            approx_project_X_halfspace!(out, [0.5, 0.2], box,
+                                        [1.0, 1.0], -1.0, 1e-14,
+                                        p_buf, q_buf, scratch, out_prev;
+                                        maxiter = 20)
+            @test all(0.0 .<= out .<= 1.0)
         end
     end
 

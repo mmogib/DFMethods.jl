@@ -39,6 +39,10 @@ loop terminated at the tolerance `ε_k` above (driven by `approx_project_X_halfs
 For `X = RealSpace` the inner solver collapses to a single exact
 halfspace projection regardless of `ε_k`.
 
+The inner loop is followed by one projection onto `X`, so `x_{k+1} ∈ X`
+to the accuracy of `project!`. This holds even when `X ∩ H_k` is empty,
+which can happen if `z_k ∉ X` and `F` is monotone only on `X`.
+
 The relaxation factor `γ ∈ (0, 2)` controls the step length past the
 separating hyperplane. The convergence bound for this family carries a
 factor of `γ(2 − γ)` (maximized at `γ = 1`); some derivative-free
@@ -169,9 +173,9 @@ result is projected onto `X`. The last operation is `project!`, so
 projection onto `X` per iteration, with no inner loop over `X ∩ H_k`;
 the `DFProjection` options `ζ` and `inner_maxiter` have no effect.
 
-[`SolodovSvaiterProjection`](@ref) differs in that it projects onto
-`X ∩ H_k`, approximately, and its iterates can lie outside `X`. For
-`X = RealSpace` the two rules agree at `γ = 1`.
+[`SolodovSvaiterProjection`](@ref) differs in that it first projects onto
+`X ∩ H_k`, approximately, with an inner loop. For `X = RealSpace` the two
+rules agree at `γ = 1`.
 
 # Parameters
 - `γ::Float64 = 1.0`: relaxation factor; must lie in `(0, 2)`, otherwise
