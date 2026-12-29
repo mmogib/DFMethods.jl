@@ -260,9 +260,27 @@ is recovered by `M = 1`. The rule also requires the separation
 relies on (see §3). See `examples/nonmonotone_armijo.jl` for the
 full runnable file.
 
-Line-search rules from the broader SciML ecosystem (e.g.
-`LineSearch.LiFukushimaLineSearch`) plug in directly via the same
-contract.
+### Line searches from LineSearch.jl
+
+The solver accepts any line search with this interface, but that does not
+mean the combination converges. [`SolodovSvaiterProjection`](@ref) (the
+default) and [`ProjectedUpdate`](@ref) need the separation
+``-F(z)^\top d > 0`` (see §3), and a line search written for other methods
+may not ensure it. `LineSearch.LiFukushimaLineSearch`, for example, only
+compares ``\|F(z)\|`` with ``\|F(w)\|``. With either of these updates it can
+move away from the solution and fail even on a strongly monotone problem. Do
+not combine them.
+
+[`DirectUpdate`](@ref) does not need the separation, so such a line search
+can be tried with it, but convergence is not guaranteed:
+
+```julia
+DFProjection(; linesearch = LineSearch.LiFukushimaLineSearch(),
+               iterate_update = DirectUpdate())
+```
+
+The trial points of a line search whose cache lacks the fields `z_cache`,
+`fu_cache` and `n_evals` are not counted in `sol.stats.nf`.
 
 ## 2. Search direction
 

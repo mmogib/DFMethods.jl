@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `examples/nonmonotone_armijo.jl` stopped at the iteration cap. They now
   use a problem that is strongly monotone, and converge.
 
+### Documentation
+
+- *Extending* no longer says that `LineSearch.LiFukushimaLineSearch` plugs in
+  directly. It does not ensure the separation `−F(z)ᵀd > 0`, so the solver
+  can fail with `SolodovSvaiterProjection` (the default) or
+  `ProjectedUpdate`.
+
 ### Tests
 
 - Every file in `examples/` now runs as part of the test suite.

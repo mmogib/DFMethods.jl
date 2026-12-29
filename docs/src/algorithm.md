@@ -60,7 +60,9 @@ Each call to the driver's `step!` performs the following six operations.
    [LineSearch.jl](https://github.com/SciML/LineSearch.jl), including
    the built-ins below). The default [`ResidualNormBacktrack`](@ref)
    performs Armijo backtracking with $\gamma_k = \|F(z_k)\|$ inside the
-   descent test; see [Extending](@ref) §1 for the contract.
+   descent test. The default iterate update needs
+   $-F(z_k)^\top d_k > 0$, which the built-ins ensure but others may not;
+   see [Extending](@ref) §1.
 
 5. **Trial point.** Form $z_k = w_k + \alpha_k d_k$ and evaluate $F(z_k)$.
    The default convergence criterion [`AbsResidualTol`](@ref) fires here

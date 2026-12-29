@@ -771,6 +771,48 @@ end
             @test sol.retcode == SciMLBase.ReturnCode.Failure
         end
 
+        @testset "LiFukushimaLineSearch does not ensure separation" begin
+            # F(x) = (3.8x₁, x₂) from (1, 1) along d = −F. The step α = 1/2
+            # gives z = (−0.9, 0.5), F(z) = (−3.42, 0.5): ‖F‖ falls, so the
+            # step is accepted, but −F(z)'d < 0.
+            a  = [3.8, 1.0]
+            u  = [1.0, 1.0]
+            f(x, p) = a .* x
+            prob  = SciMLBase.NonlinearProblem(f, u)
+            ls    = LineSearch.LiFukushimaLineSearch()
+            cache = CommonSolve.init(prob, ls, f(u, nothing), u)
+            d     = -f(u, nothing)
+            sol   = CommonSolve.solve!(cache, u, d)
+            @test sol.retcode == SciMLBase.ReturnCode.Success
+            @test sol.step_size == 0.5
+            @test -dot(f(u .+ sol.step_size .* d, nothing), d) < 0
+
+            # The default update then moves away from the solution x* = 0. With
+            # a built-in line search it cannot (no inertia).
+            function first_step(linesearch)
+                c = CommonSolve.init(prob, DFProjection(; linesearch, inertial = NoInertial()))
+                CommonSolve.step!(c)
+                return c.inner.x
+            end
+            @test norm(first_step(ls)) > norm(u)
+            @test norm(first_step(ResidualNormBacktrack())) < norm(u)
+        end
+
+        @testset "LiFukushimaLineSearch works with DirectUpdate" begin
+            # DirectUpdate does not need the separation. On this problem the
+            # two hyperplane-based updates do not converge.
+            c     = collect(range(2, 5; length = 50))
+            calls = Ref(0)
+            f(x, p) = (calls[] += 1; c .* x .- sin.(x))
+            sol = solve(SciMLBase.NonlinearProblem(f, ones(50)),
+                        DFProjection(; linesearch = LineSearch.LiFukushimaLineSearch(),
+                                       inertial = NoInertial(), iterate_update = DirectUpdate(),
+                                       abstol = 1e-6, maxiters = 1000); verbose = false)
+            @test sol.retcode == SciMLBase.ReturnCode.Success
+            @test norm(f(sol.u, nothing)) <= 1e-6
+            @test sol.stats.nf < calls[]     # its trial points are not counted
+        end
+
         @testset "DFProjection maxbt reaches the line search" begin
             # Defaults, and a limit set on the line search, are unchanged.
             @test DFProjection().maxbt == 50
