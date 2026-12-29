@@ -131,6 +131,36 @@ end
         end
     end
 
+    @testset "v_k kept if it is a solution" begin
+        # Same steps as above. The combination is accepted unless F(v₁) ≈ 0.
+        for (root, tol, x2, accepted, calls) in (
+                ([1.0, 2.0],        1e-6, [1.0, 2.0],   0, 1),
+                ([1.0, 2.0 + 1e-3], 1e-2, [1.0, 2.0],   0, 1),
+                ([1.0, 2.0 + 1e-3], 1e-6, [0.28, 0.04], 1, 1))
+            n_calls = Ref(0)
+            G(x)    = (n_calls[] += 1; x .- root)
+            rule    = ex.AndersonUpdate(DirectUpdate(); F = G, tol)
+            state   = DFMethods.init_state(rule, nothing, zeros(2), nothing)
+            x       = zeros(2)
+            DFMethods.update_iterate!(x, rule, (; z = [1.0, 0.0], set = RealSpace(), k = 0, state))
+            @test n_calls[] == 0                     # nothing to replace at k = 0
+            DFMethods.update_iterate!(x, rule, (; z = [1.0, 2.0], set = RealSpace(), k = 1, state))
+            @test x ≈ x2 atol = 1e-8
+            @test state.xk == x
+            @test state.n_accepted == accepted
+            @test n_calls[] == calls
+        end
+        # No evaluation if the safeguard already rejects the combination.
+        rule  = ex.AndersonUpdate(DirectUpdate(); c = 1.0, F = x -> error("not needed"))
+        state = DFMethods.init_state(rule, nothing, zeros(2), nothing)
+        x     = zeros(2)
+        for (k, z) in enumerate(([1.0, 0.0], [1.0, 2.0]))
+            DFMethods.update_iterate!(x, rule, (; z, set = RealSpace(), k = k - 1, state))
+        end
+        @test x == [1.0, 2.0]
+        @test_throws ArgumentError ex.AndersonUpdate(; tol = -1)
+    end
+
     @testset "feasible iterates, solution, inertia warning" begin
         @test_logs CommonSolve.init(ex.prob, ex.alg)
         @test_logs (:warn, r"assumes no inertia") CommonSolve.init(
@@ -148,8 +178,10 @@ end
     end
 
     @testset "Float32" begin
-        prob = SciMLBase.NonlinearProblem((u, p) -> u .+ u .^ 3 .- 0.5f0, ones(Float32, 5))
-        sol  = solve(prob, ex.alg; abstol = 1e-4)
+        G    = u -> u .+ u .^ 3 .- 0.5f0
+        prob = SciMLBase.NonlinearProblem((u, p) -> G(u), ones(Float32, 5))
+        sol  = solve(prob, DFProjection(; inertial = NoInertial(), abstol = 1e-4,
+                                          iterate_update = ex.AndersonUpdate(; F = G, tol = 1e-4)))
         @test sol.retcode == SciMLBase.ReturnCode.Success
         @test eltype(sol.u) === Float32
     end

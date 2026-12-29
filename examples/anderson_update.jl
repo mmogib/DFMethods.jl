@@ -15,6 +15,13 @@
 # test in step 3 is what the convergence proof rests on. The proof assumes
 # no inertia, so use `inertial = NoInertial()`.
 #
+# Averaging can also move away from a v_k that is already a solution. The
+# paper therefore stops if ‖F(v_k)‖ is small enough. An update does not
+# receive F, so pass it as `F` (a function of x only) together with `tol`:
+# then v_k is kept if ‖F(v_k)‖ ≤ tol, and the solver stops at its next check.
+# This costs one evaluation of F each time v_k is about to be replaced. The
+# solver does not see these, so they are missing from `sol.stats.nf`.
+#
 # Reference: Jin, J., Wang, H., & Deng, K. (2026). Anderson Acceleration of
 # Derivative-Free Projection Methods for Constrained Monotone Nonlinear
 # Equations. Journal of Optimization Theory and Applications 208(1): 37.
@@ -31,21 +38,26 @@ using CommonSolve
 
 # ── The custom subtype ─────────────────────────────────────────────────
 #
-# Defaults for m, c, b and ε are the values used in the paper.
-struct AndersonUpdate{U<:AbstractIterateUpdate} <: AbstractIterateUpdate
+# Defaults for m, c, b and ε are the values used in the paper. `tol` should
+# match the solver's `abstol`.
+struct AndersonUpdate{U<:AbstractIterateUpdate, TF} <: AbstractIterateUpdate
     inner::U
     m::Int
     c::Float64
     b::Float64
     ε::Float64
+    F::TF                # x -> F(x), or nothing for no check of v_k
+    tol::Float64
     function AndersonUpdate(inner::U = ProjectedUpdate();
                             m::Int = 3, c::Real = 10.0, b::Real = 0.1,
-                            ε::Real = 1e-10) where {U<:AbstractIterateUpdate}
+                            ε::Real = 1e-10, F::TF = nothing,
+                            tol::Real = 1e-6) where {U<:AbstractIterateUpdate, TF}
         1 <= m <= 10 || throw(ArgumentError("AndersonUpdate: need 1 ≤ m ≤ 10"))
         c > 0        || throw(ArgumentError("AndersonUpdate: need c > 0"))
         0 < b <= 1   || throw(ArgumentError("AndersonUpdate: need 0 < b ≤ 1"))
         ε > 0        || throw(ArgumentError("AndersonUpdate: need ε > 0"))
-        return new{U}(inner, m, c, b, ε)
+        tol >= 0     || throw(ArgumentError("AndersonUpdate: need tol ≥ 0"))
+        return new{U,TF}(inner, m, c, b, ε, F, tol)
     end
 end
 
@@ -96,6 +108,10 @@ function simplex_weights(G::AbstractMatrix{T}) where {T}
     return a                             # all zero if G is zero or not finite
 end
 
+# ── Is the ordinary step v already a solution? ─────────────────────────
+is_solution(rule::AndersonUpdate, v) =
+    rule.F !== nothing && norm(rule.F(v)) <= rule.tol
+
 # ── Contract method ────────────────────────────────────────────────────
 function DFMethods.update_iterate!(x_new::AbstractVector,
                                    rule::AndersonUpdate, ctx)
@@ -123,7 +139,7 @@ function DFMethods.update_iterate!(x_new::AbstractVector,
             @views mul!(st.ra, st.R[:, 1:p], a)
             bound = T(k)^(-(1 + T(rule.ε)))
             dist  = sqrt(sum(abs2(st.xa[i] - x_new[i]) for i in eachindex(x_new)))
-            if dist <= T(rule.c) * bound
+            if dist <= T(rule.c) * bound && !is_solution(rule, x_new)
                 bk = min(T(rule.b), bound / norm(st.ra))
                 @. x_new = st.xa + bk * st.ra
                 st.n_accepted += 1
@@ -151,7 +167,8 @@ F(u, p) = A * (u .- u_star) .+ (u .- u_star) .^ 3
 prob    = NonlinearProblem(F, ones(n); lb = zeros(n), ub = ones(n))
 
 accelerated(; kw...) = DFProjection(; inertial = NoInertial(),
-                                      iterate_update = AndersonUpdate(; kw...),
+                                      iterate_update = AndersonUpdate(;
+                                          F = u -> F(u, nothing), tol = 1e-6, kw...),
                                       abstol = 1e-6, maxiters = 1000)
 alg       = accelerated()
 alg_plain = DFProjection(; inertial = NoInertial(), iterate_update = ProjectedUpdate(),
@@ -165,5 +182,5 @@ for (name, s) in ("ProjectedUpdate" => sol_plain, "AndersonUpdate" => sol)
     println("    retcode  = ", s.retcode)
     println("    ‖u − u*‖ = ", round(norm(s.u - u_star); digits = 10))
     println("    iters    = ", s.stats.nsteps)
-    println("    F evals  = ", s.stats.nf)
+    println("    F evals  = ", s.stats.nf, " (without the checks of v_k)")
 end
