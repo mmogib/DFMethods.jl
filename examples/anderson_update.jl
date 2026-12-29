@@ -156,12 +156,13 @@ end
 # F(u) = A(u − u*) + (u − u*)³ on [0, 1]ⁿ, with A tridiagonal and positive
 # definite. Half of the components of u* are at the lower bound.
 #
-# This shows how to use the update, not that it is faster. With 2.5 instead
-# of 4.0 on the diagonal (worse conditioning), the plain update needs 133
-# iterations and the accelerated one does not converge in 1000. Compare both
-# on your own problem.
+# This shows how to use the update, not that it is faster. It can also be
+# unreliable: with 4.0 instead of 10.0 on the diagonal (worse conditioning),
+# rounding differences between CPUs decide whether it converges within 1000
+# iterations. With 2.5 it does not, while the plain update needs 133.
+# Compare both on your own problem.
 n       = 100
-A       = SymTridiagonal(fill(4.0, n), fill(-1.0, n - 1))
+A       = SymTridiagonal(fill(10.0, n), fill(-1.0, n - 1))
 u_star  = [isodd(i) ? 0.0 : 0.5 for i in 1:n]
 F(u, p) = A * (u .- u_star) .+ (u .- u_star) .^ 3
 prob    = NonlinearProblem(F, ones(n); lb = zeros(n), ub = ones(n))
