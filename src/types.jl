@@ -48,7 +48,7 @@ update_iterate!(x_new, rule::AbstractIterateUpdate, ctx)
 ```
 
 writing into `x_new` and returning it. `ctx` is a NamedTuple; see
-[`SolodovSvaiterProjection`](@ref), [`DirectUpdate`](@ref), and
+[`SolodovSvaiterProjection`](@ref), [`DirectUpdate`](@ref), [`ProjectedUpdate`](@ref), and
 [`HalpernUpdate`](@ref) for built-in strategies.
 
 The strategy may declare its per-solve state via `init_state(rule, prob, x0, alg)`.

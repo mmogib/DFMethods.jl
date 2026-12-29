@@ -10,7 +10,7 @@
 #                       early-stop if ‖F_z‖ ≤ ε AND z_k ∈ X
 #   6. Iterate update:  x_{k+1} via the supplied AbstractIterateUpdate
 #                       (default SolodovSvaiterProjection — hyperplane projection;
-#                        alternatives: DirectUpdate, HalpernUpdate).
+#                        alternatives: DirectUpdate, ProjectedUpdate, HalpernUpdate).
 
 # ============================================================================
 # DFProjection: concrete algorithm
@@ -30,7 +30,7 @@ The constraint set lives on the **problem**, not on the algorithm — see
 - `direction::AbstractSearchDirection` — search-direction rule. Default: `SpectralThreeTerm()`.
 - `linesearch::LineSearch.AbstractLineSearchAlgorithm` — line search. Default: `ResidualNormBacktrack()`.
 - `inertial::AbstractInertialRule`     — inertial rule. Default: `Inertial(0.25)`.
-- `iterate_update::AbstractIterateUpdate` — post-line-search iterate update strategy. Default: `SolodovSvaiterProjection()`. Alternatives: `DirectUpdate()`, `HalpernUpdate(β)`.
+- `iterate_update::AbstractIterateUpdate` — post-line-search iterate update strategy. Default: `SolodovSvaiterProjection()`. Alternatives: `DirectUpdate()`, `ProjectedUpdate()`, `HalpernUpdate(β)`.
 - `abstol::Float64`                    — absolute residual tolerance used to build the default stopping. Default: `1e-6`.
 - `reltol::Float64`                    — relative residual tolerance (target `‖F(z_k)‖ ≤ reltol·‖F(x_0)‖`) used to build the default stopping. `0` disables it. Default: `0.0`.
 - `maxiters::Int`                      — outer-iteration cap used to build the default stopping. Default: `2000`.
@@ -38,7 +38,7 @@ The constraint set lives on the **problem**, not on the algorithm — see
 - `stopping::AbstractStoppingCriterion` — full stopping rule. If not supplied, built from the knobs above as `AnyOf(AbsResidualTol(abstol)[, RelResidualTol(reltol)], MaxIters(maxiters)[, MaxTime(maxtime)])` — the bracketed criteria appear only when `reltol > 0` / `maxtime` is finite.
 - `ζ::Float64`                         — approximate-projection tolerance factor used by `SolodovSvaiterProjection`. Default: `0.5`.
 - `inner_maxiter::Int`                 — max inner-projection iterations (Dykstra). Default: `500`.
-- `maxbt::Int`                         — max line-search backtracks per iteration. Default: `50`.
+- `maxbt::Union{Nothing,Int}`          — max line-search backtracks per iteration. If given, it replaces the `maxbt` of a built-in line search; for any other line search it is ignored with a warning, so set the limit on the line search itself. If not given, the line search keeps its own limit (`50` for the built-in ones). The field stores the limit in effect, or `nothing` if the line search has no `maxbt`.
 - `callbacks::Vector{<:AbstractCallback}` — observer callbacks fired during the solve. Default: empty.
 
 # Stopping criteria
@@ -69,7 +69,7 @@ struct DFProjection{Dir<:AbstractSearchDirection,
     auto_stopping::Bool
     ζ::Float64
     inner_maxiter::Int
-    maxbt::Int
+    maxbt::Union{Nothing, Int}
     iterate_update::IU
     callbacks::CB
 end
@@ -85,10 +85,12 @@ function DFProjection(;
         stopping::Union{Nothing, AbstractStoppingCriterion} = nothing,
         ζ::Real          = 0.5,
         inner_maxiter::Int = 500,
-        maxbt::Int       = 50,
+        maxbt::Union{Nothing, Int} = nothing,
         iterate_update = SolodovSvaiterProjection(),
         callbacks::Vector{<:AbstractCallback} = AbstractCallback[],
     )
+    linesearch = _with_maxbt(linesearch, maxbt)
+    maxbt      = _own_maxbt(linesearch)      # the limit in effect
     auto = stopping === nothing
     stop = auto ? _default_stopping(abstol, reltol, maxiters, maxtime) : stopping
     return DFProjection(direction, linesearch, inertial,

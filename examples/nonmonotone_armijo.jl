@@ -11,10 +11,13 @@
 # Numerical Analysis 23(4): 707–716.
 # https://doi.org/10.1137/0723046
 #
-# Acceptance rule: accept step α if
+# Acceptance rule: accept step α if both
 #     ‖F(z)‖² ≤ max_{j ∈ window} ‖F(z_j)‖² − σ α² ‖d‖²
+#     −F(z)' d ≥ σ α ‖d‖²
 # where the window is the M most recent accepted residuals. Standard
-# (monotone) Armijo is recovered with M = 1.
+# (monotone) Armijo is recovered with M = 1. The second condition gives
+# F(z)' (w − z) > 0, which the default `SolodovSvaiterProjection` update
+# needs: without it the update can move away from the solution.
 #
 # Run:
 #   cd DFMethods.jl/
@@ -81,8 +84,8 @@ function CommonSolve.solve!(cache::NonmonotoneCache,
         d_norm_sq += du[j] * du[j]
     end
 
-    # Non-monotone reference: max of recent ‖F‖²; +Inf on first iteration
-    # accepts any step that produces a finite residual.
+    # Non-monotone reference: max of recent ‖F‖². It is +Inf on the first
+    # iteration, where only the separation condition decides.
     Fmax_sq = isempty(cache.history) ? T(Inf) : maximum(cache.history)
 
     α = one(T)
@@ -93,9 +96,10 @@ function CommonSolve.solve!(cache::NonmonotoneCache,
         cache.F(cache.fu_cache, cache.z_cache)
         cache.n_evals += 1
 
-        Fz_sq = sum(abs2, cache.fu_cache)
+        Fz_sq     = sum(abs2, cache.fu_cache)
+        separated = -dot(cache.fu_cache, du) >= σ * α * d_norm_sq
 
-        if Fz_sq <= Fmax_sq - σ * α^2 * d_norm_sq
+        if separated && Fz_sq <= Fmax_sq - σ * α^2 * d_norm_sq
             push!(cache.history, Fz_sq)
             length(cache.history) > M && popfirst!(cache.history)
             return LineSearch.LineSearchSolution(α, SciMLBase.ReturnCode.Success)
@@ -105,15 +109,19 @@ function CommonSolve.solve!(cache::NonmonotoneCache,
     return LineSearch.LineSearchSolution(α, SciMLBase.ReturnCode.Failure)
 end
 
-# ── Demo: Dai P2 ───────────────────────────────────────────────────────
-F(u, p) = u .- sin.(u)
+# ── Demo: F(u) = c .* u - sin(u) with 2 ≤ cᵢ ≤ 5, solution u* = 0 ──────
+#
+# Strongly monotone. With c = 1 the Jacobian vanishes at u* and the solve
+# is much slower.
+c = range(2, 5; length = 100)
+F(u, p) = c .* u .- sin.(u)
 prob    = NonlinearProblem(F, ones(100))
 alg     = DFProjection(; linesearch = NonmonotoneArmijo(memory = 5),
                          abstol     = 1e-6,
                          maxiters   = 1000)
 
 sol = solve(prob, alg)
-println("NonmonotoneArmijo line search on Dai P2 (n = 100):")
+println("NonmonotoneArmijo line search on F(u) = c .* u - sin(u) (n = 100):")
 println("  retcode = ", sol.retcode)
 println("  ‖u‖     = ", round(norm(sol.u); digits = 10))
 println("  iters   = ", sol.stats.nsteps)

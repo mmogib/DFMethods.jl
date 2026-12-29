@@ -5,6 +5,50 @@ All notable changes to **DFMethods.jl** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.4] — 2026-12-29
+
+### Added
+
+- **`ProjectedUpdate(; γ = 1.0)` iterate-update strategy**:
+  `x_{k+1} = P_X(w_k − γ·λ_k F(z_k))` with `γ ∈ (0, 2)`. Every iterate
+  lies in `X`, at the cost of one projection onto `X` per iteration.
+  Select it with `DFProjection(; iterate_update = ProjectedUpdate())`.
+- **`examples/anderson_update.jl`**: Anderson acceleration as an iterate
+  update that wraps another one. An example, not part of the package.
+
+### Fixed
+
+- **The default `SolodovSvaiterProjection` now keeps every iterate in `X`.**
+  Its inner Dykstra loop ended on the halfspace step, so iterates could lie
+  outside `X`. If `F` is monotone only on `X`, `X ∩ H_k` could also be empty
+  and the solve could fail (example: the nonsmooth logarithmic equation on
+  the nonnegative orthant, which now converges). The loop is now followed by
+  one projection onto `X`. **Iteration counts and iterates on constrained
+  problems can differ from v0.3.3**; unconstrained problems are unaffected.
+- **`DFProjection(; maxbt)` now takes effect.** It was stored but never
+  reached the line search. An explicit value replaces the limit of a
+  built-in line search. For any other line search it is ignored with a
+  warning. Without it, the line search keeps its own limit, as before. The
+  `maxbt` field holds the limit in effect, or `nothing` if the line search
+  has none.
+- **`examples/nonmonotone_armijo.jl` could diverge.** Its acceptance rule
+  did not enforce the separation `−F(z)ᵀd > 0` that the default iterate
+  update needs. It now does.
+- The demos in `examples/mprpl_direction.jl` and
+  `examples/nonmonotone_armijo.jl` stopped at the iteration cap. They now
+  use a problem that is strongly monotone, and converge.
+
+### Documentation
+
+- *Extending* no longer says that `LineSearch.LiFukushimaLineSearch` plugs in
+  directly. It does not ensure the separation `−F(z)ᵀd > 0`, so the solver
+  can fail with `SolodovSvaiterProjection` (the default) or
+  `ProjectedUpdate`.
+
+### Tests
+
+- Every file in `examples/` now runs as part of the test suite.
+
 ## [0.3.3] — 2026-06-09
 
 ### Added
@@ -403,6 +447,7 @@ for constrained nonlinear equations $F(x) = 0$ on a closed convex set $X$.
 - `SciMLBase` v2.x
 - `CommonSolve` v0.2.x
 
+[0.3.4]: https://github.com/mmogib/DFMethods.jl/releases/tag/v0.3.4
 [0.3.3]: https://github.com/mmogib/DFMethods.jl/releases/tag/v0.3.3
 [0.3.2]: https://github.com/mmogib/DFMethods.jl/releases/tag/v0.3.2
 [0.3.1]: https://github.com/mmogib/DFMethods.jl/releases/tag/v0.3.1

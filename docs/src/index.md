@@ -100,7 +100,7 @@ alg     = DFProjection(;                     # configure components
     direction      = SpectralThreeTerm(),    # search direction (or custom)
     linesearch     = ResidualNormBacktrack(),# or ConstantBacktrack / AdaptiveClampedBacktrack
     inertial       = Inertial(0.25),         # or NoInertial()
-    iterate_update = SolodovSvaiterProjection(), # or DirectUpdate / HalpernUpdate(β)
+    iterate_update = SolodovSvaiterProjection(), # or DirectUpdate / ProjectedUpdate / HalpernUpdate(β)
     abstol         = 1e-6,
     maxiters       = 2000,
 )

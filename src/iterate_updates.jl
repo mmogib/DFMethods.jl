@@ -9,9 +9,10 @@
 # where `ctx` is a NamedTuple carrying the inputs needed to produce
 # `x_{k+1}` from the post-line-search state `(w, d, α, z, Fw, Fz)`.
 #
-# Three concrete strategies ship:
+# Four concrete strategies ship:
 #   SolodovSvaiterProjection  — default; hyperplane projection (Solodov & Svaiter 1999)
 #   DirectUpdate              — x_{k+1} = project(z, set); simplest baseline
+#   ProjectedUpdate(γ)        — x_{k+1} = P_X(w - γ·λ·F(z)); every iterate is in X
 #   HalpernUpdate(β)          — x_{k+1} = β·x_0 + (1-β)·z; averaging variant (Halpern 1967)
 
 # Default: strategies are stateless (see init_state contract in types.jl).
@@ -37,6 +38,10 @@ broader Solodov–Svaiter inexact-projection lineage: a Dykstra inner
 loop terminated at the tolerance `ε_k` above (driven by `approx_project_X_halfspace!`).
 For `X = RealSpace` the inner solver collapses to a single exact
 halfspace projection regardless of `ε_k`.
+
+The inner loop is followed by one projection onto `X`, so `x_{k+1} ∈ X`
+to the accuracy of `project!`. This holds even when `X ∩ H_k` is empty,
+which can happen if `z_k ∉ X` and `F` is monotone only on `X`.
 
 The relaxation factor `γ ∈ (0, 2)` controls the step length past the
 separating hyperplane. The convergence bound for this family carries a
@@ -145,6 +150,85 @@ struct DirectUpdate <: AbstractIterateUpdate end
 
 function update_iterate!(x_new::AbstractVector, ::DirectUpdate, ctx)
     project!(x_new, ctx.z, ctx.set)
+    return x_new
+end
+
+# ============================================================================
+# ProjectedUpdate (x_{k+1} = P_X(w - γ·λ·F(z)))
+# ============================================================================
+
+"""
+    ProjectedUpdate(; γ = 1.0)
+
+Relaxed projection step that keeps every iterate feasible:
+
+```
+x_{k+1} = P_X(w_k − γ·λ_k F(z_k)),    λ_k = F(z_k)' (w_k − z_k) / ‖F(z_k)‖²
+```
+
+The step moves from `w_k` towards the separating hyperplane
+`H_k = {x : F(z_k)' (x − z_k) = 0}` (reaching it at `γ = 1`), and the
+result is projected onto `X`. The last operation is `project!`, so
+`x_{k+1} ∈ X` to the accuracy of that projection. The cost is one
+projection onto `X` per iteration, with no inner loop over `X ∩ H_k`;
+the `DFProjection` options `ζ` and `inner_maxiter` have no effect.
+
+[`SolodovSvaiterProjection`](@ref) differs in that it first projects onto
+`X ∩ H_k`, approximately, with an inner loop. For `X = RealSpace` the two
+rules agree at `γ = 1`.
+
+# Parameters
+- `γ::Float64 = 1.0`: relaxation factor; must lie in `(0, 2)`, otherwise
+  an `ArgumentError` is thrown.
+
+# Convergence
+Let `x*` be a solution with `F(z_k)' (z_k − x*) ≥ 0`. Since `P_X` is
+nonexpansive and `x* ∈ X`,
+
+```
+‖x_{k+1} − x*‖² ≤ ‖w_k − x*‖² − γ(2 − γ) (F(z_k)' (w_k − z_k))² / ‖F(z_k)‖²
+```
+
+which is why `γ` must lie in `(0, 2)`. As for the default rule, the line
+search must ensure `λ_k > 0`. The assumption can fail when `z_k ∉ X` and
+`F` is monotone only on `X`; the iterates are still feasible then, but this
+estimate does not apply.
+
+# References
+- Jin, Wang & Deng (2026), JOTA **208**(1), 37, eq. (6).
+- Jiang, Luo & Jian (2026), JOTA **210**(3), 64, eqs. (21)–(22).
+- Hamiss, Alshahrani & Uddin (2027), Appl. Numer. Math. **233**, 217–244,
+  Algorithm 1.
+"""
+Base.@kwdef struct ProjectedUpdate <: AbstractIterateUpdate
+    γ::Float64 = 1.0
+    function ProjectedUpdate(γ::Real)
+        0 < γ < 2 ||
+            throw(ArgumentError("ProjectedUpdate: need 0 < γ < 2, got γ = $γ"))
+        return new(Float64(γ))
+    end
+end
+
+# Per-solve state: one buffer for the point that is projected onto X.
+init_state(::ProjectedUpdate, prob, x, alg) = similar(x)
+
+function update_iterate!(x_new::AbstractVector, rule::ProjectedUpdate, ctx)
+    w, z, Fz = ctx.w, ctx.z, ctx.Fz
+    target   = ctx.state
+    T        = eltype(w)
+
+    inner_wz   = zero(T)   # F(z)' (w − z)
+    Fz_norm_sq = zero(T)   # ‖F(z)‖²  (step! guarantees F(z) ≠ 0)
+    @inbounds for i in eachindex(w)
+        inner_wz   += Fz[i] * (w[i] - z[i])
+        Fz_norm_sq += Fz[i] * Fz[i]
+    end
+    step = T(rule.γ) * inner_wz / Fz_norm_sq
+
+    @inbounds @simd for i in eachindex(w)
+        target[i] = w[i] - step * Fz[i]
+    end
+    project!(x_new, target, ctx.set)
     return x_new
 end
 

@@ -595,6 +595,108 @@ end
     end
 
     # ========================================================================
+    # ProjectedUpdate and feasibility of the iterates x_k ∈ X
+    # ========================================================================
+
+    @testset "ProjectedUpdate" begin
+        @testset "Construction" begin
+            @test ProjectedUpdate() isa AbstractIterateUpdate
+            @test ProjectedUpdate().γ == 1.0
+            @test ProjectedUpdate(; γ = 1.7).γ == 1.7
+            for γ in (0.0, 2.0, -0.5, NaN)
+                @test_throws ArgumentError ProjectedUpdate(; γ)
+            end
+        end
+
+        @testset "One step equals P_X(w − γλF(z))" begin
+            w, z, Fz = [1.0, 0.2], [0.5, -0.4], [1.0, 2.0]
+            set = BoxSet([0.0, 0.0], [1.0, 1.0])
+            # λ = F(z)'(w − z)/‖F(z)‖² = 1.7/5 = 0.34
+            for γ in (0.5, 1.0, 1.5)
+                rule  = ProjectedUpdate(; γ)
+                state = DFMethods.init_state(rule, nothing, w, nothing)
+                x_new = similar(w)
+                DFMethods.update_iterate!(x_new, rule, (; w, z, Fz, set, state))
+                @test x_new ≈ project(w .- γ * 0.34 .* Fz, set)
+            end
+        end
+
+        @testset "Agrees with SolodovSvaiterProjection on RealSpace at γ = 1" begin
+            f(u, p) = u .+ sin.(u)
+            prob = SciMLBase.NonlinearProblem(f, [0.7, -0.3, 0.5])
+            a = solve(prob, DFProjection(; iterate_update = ProjectedUpdate()))
+            b = solve(prob, DFProjection())
+            @test a.retcode == b.retcode == SciMLBase.ReturnCode.Success
+            @test a.stats.nsteps == b.stats.nsteps
+            @test a.u ≈ b.u atol = 1e-12
+        end
+
+        @testset "Element type is preserved" begin
+            f(u, p) = u .- 0.5f0
+            prob = SciMLBase.NonlinearProblem(f, Float32[1, 0]; lb = zeros(Float32, 2),
+                                              ub = ones(Float32, 2))
+            sol = solve(prob, DFProjection(; iterate_update = ProjectedUpdate(), abstol = 1e-4))
+            @test sol.retcode == SciMLBase.ReturnCode.Success
+            @test eltype(sol.u) === Float32
+        end
+
+        # Step manually so that every iterate is checked, not just sol.u.
+        function run_tracked(f, x0, set, alg)
+            prob  = ConstrainedNonlinearProblem(SciMLBase.NonlinearProblem(f, x0), set)
+            cache = CommonSolve.init(prob, alg; verbose = false)
+            viol  = 0.0
+            while !cache.inner.done
+                CommonSolve.step!(cache)
+                x    = cache.inner.x
+                viol = max(viol, norm(x - project(x, set)))
+            end
+            return (; viol, retcode = cache.inner.retcode, k = cache.inner.k,
+                      x = cache.inner.x)
+        end
+
+        # Nonsmooth logarithmic equation on the nonnegative orthant. F is
+        # monotone on X but not outside it, and x* = 0 is on the boundary.
+        flog(u, p) = log.(abs.(u) .+ 1) .- u ./ length(u)
+        n       = 1000
+        orthant = BoxSet(zeros(n), fill(Inf, n))
+        x0s     = ["ones"  => ones(n),
+                   "tenth" => fill(0.1, n),
+                   "ends"  => vcat(1 - 1/n, fill(0.1, n - 2), 1 - 1/n),
+                   "1/i"   => [1.0 / i for i in 1:n]]
+
+        @testset "Iterates stay in X: nonsmooth logarithmic, x0 = $name" for (name, x0) in x0s
+            for inertial in (Inertial(0.25), NoInertial()), γ in (1.0, 1.7)
+                r = run_tracked(flog, x0, orthant,
+                                DFProjection(; iterate_update = ProjectedUpdate(; γ), inertial))
+                @test r.viol == 0
+                @test r.retcode === :Success
+                @test norm(flog(r.x, nothing)) <= 1e-6
+            end
+            # Default rule: z_k leaves X and X ∩ H_k is empty, so only the
+            # final projection onto X keeps the iterates feasible.
+            r = run_tracked(flog, x0, orthant, DFProjection(; maxiters = 50))
+            @test r.viol == 0
+            @test r.retcode === :Success
+        end
+
+        @testset "Iterates stay in X: solution on the boundary of a CappedBox" begin
+            m   = 20
+            B   = SymTridiagonal(fill(2.5, m), fill(-1.0, m - 1))
+            f(u, p) = B * (u .- 0.25)              # x* = 0.25·1, Σx* = 5
+            x0  = vcat(ones(5), zeros(15))
+            box = BoxSet(zeros(m), ones(m))
+            for set in (CappedBox(0.0, 1.0, 5.0), Intersection(box, HalfSpace(ones(m), 5.0))),
+                rule in (ProjectedUpdate(), SolodovSvaiterProjection())
+                r = run_tracked(f, x0, set, DFProjection(; iterate_update = rule))
+                @test r.retcode === :Success
+                @test r.k > 0
+                @test r.viol <= 1e-9
+                @test r.x ≈ fill(0.25, m) atol = 1e-5
+            end
+        end
+    end
+
+    # ========================================================================
     # v0.2 line searches (Section B) — LineSearch.jl-aligned
     # ========================================================================
 
@@ -668,6 +770,93 @@ end
             sol = CommonSolve.solve!(cache, u, du)
             @test sol.retcode == SciMLBase.ReturnCode.Failure
         end
+
+        @testset "LiFukushimaLineSearch does not ensure separation" begin
+            # F(x) = (3.8x₁, x₂) from (1, 1) along d = −F. The step α = 1/2
+            # gives z = (−0.9, 0.5), F(z) = (−3.42, 0.5): ‖F‖ falls, so the
+            # step is accepted, but −F(z)'d < 0.
+            a  = [3.8, 1.0]
+            u  = [1.0, 1.0]
+            f(x, p) = a .* x
+            prob  = SciMLBase.NonlinearProblem(f, u)
+            ls    = LineSearch.LiFukushimaLineSearch()
+            cache = CommonSolve.init(prob, ls, f(u, nothing), u)
+            d     = -f(u, nothing)
+            sol   = CommonSolve.solve!(cache, u, d)
+            @test sol.retcode == SciMLBase.ReturnCode.Success
+            @test sol.step_size == 0.5
+            @test -dot(f(u .+ sol.step_size .* d, nothing), d) < 0
+
+            # The default update then moves away from the solution x* = 0. With
+            # a built-in line search it cannot (no inertia).
+            function first_step(linesearch)
+                c = CommonSolve.init(prob, DFProjection(; linesearch, inertial = NoInertial()))
+                CommonSolve.step!(c)
+                return c.inner.x
+            end
+            @test norm(first_step(ls)) > norm(u)
+            @test norm(first_step(ResidualNormBacktrack())) < norm(u)
+        end
+
+        @testset "LiFukushimaLineSearch works with DirectUpdate" begin
+            # DirectUpdate does not need the separation. On this problem the
+            # two hyperplane-based updates do not converge.
+            c     = collect(range(2, 5; length = 50))
+            calls = Ref(0)
+            f(x, p) = (calls[] += 1; c .* x .- sin.(x))
+            sol = solve(SciMLBase.NonlinearProblem(f, ones(50)),
+                        DFProjection(; linesearch = LineSearch.LiFukushimaLineSearch(),
+                                       inertial = NoInertial(), iterate_update = DirectUpdate(),
+                                       abstol = 1e-6, maxiters = 1000); verbose = false)
+            @test sol.retcode == SciMLBase.ReturnCode.Success
+            @test norm(f(sol.u, nothing)) <= 1e-6
+            @test sol.stats.nf < calls[]     # its trial points are not counted
+        end
+
+        @testset "DFProjection maxbt reaches the line search" begin
+            # Defaults, and a limit set on the line search, are unchanged.
+            @test DFProjection().maxbt == 50
+            @test DFProjection().linesearch === ResidualNormBacktrack()
+            alg = DFProjection(; linesearch = ConstantBacktrack(maxbt = 5))
+            @test alg.maxbt == alg.linesearch.maxbt == 5
+
+            # An explicit maxbt replaces only the limit.
+            for ls in (ConstantBacktrack(σ = 0.02, ρ = 0.5),
+                       ResidualNormBacktrack(σ = 0.02, ρ = 0.5),
+                       AdaptiveClampedBacktrack(σ = 0.02, ρ = 0.5, lo = 0.1, Δ_init = 3.0))
+                alg = DFProjection(; linesearch = ls, maxbt = 7)
+                @test typeof(alg.linesearch) === typeof(ls)
+                @test alg.maxbt == alg.linesearch.maxbt == 7
+                for name in fieldnames(typeof(ls))
+                    name === :maxbt && continue
+                    @test getfield(alg.linesearch, name) == getfield(ls, name)
+                end
+            end
+            @test_throws ArgumentError DFProjection(; maxbt = -1)
+
+            # F(u) = 100u with d₀ = -F(u₀) needs α < 0.01, i.e. 10 backtracks
+            # at ρ = 0.6, so a limit of 2 fails and the default succeeds.
+            prob = SciMLBase.NonlinearProblem((u, p) -> 100 .* u, [1.0, 1.0])
+            for kw in ((;), (; abstol = 1e-4))      # abstol rebuilds the algorithm
+                cache = CommonSolve.init(prob, DFProjection(; maxbt = 2); verbose = false, kw...)
+                CommonSolve.step!(cache)
+                @test cache.inner.retcode === :LineSearchFailed
+                @test cache.inner.n_evals == 5      # F(x₀), F(w₀), 3 trial points
+            end
+            cache = CommonSolve.init(prob, DFProjection(); verbose = false)
+            CommonSolve.step!(cache)
+            @test cache.inner.retcode !== :LineSearchFailed
+            @test cache.inner.n_evals == 13         # F(x₀), F(w₀), 11 trial points
+
+            # Line searches we cannot rebuild: warn, and warn only once.
+            other = LineSearch.NoLineSearch()
+            @test_logs DFProjection(; linesearch = other)
+            alg = @test_logs (:warn, r"ignored for NoLineSearch") DFProjection(;
+                linesearch = other, maxbt = 7)
+            @test alg.linesearch === other
+            @test alg.maxbt === nothing
+            @test_logs DFMethods._alg_with_overrides(alg, 1e-4, 0.0, 2000, Inf)
+        end
     end
 
     # ========================================================================
@@ -707,6 +896,16 @@ end
             @test all(-1.0 .<= out .<= 1.0)
             @test sum(out) <= 1.0 + 1e-6
             @test out ≈ [0.5, 0.5] atol=1e-4
+        end
+
+        @testset "Result lies in X when X ∩ H is empty" begin
+            # [0, 1]² and {x : x₁ + x₂ ≤ -1} do not intersect.
+            box = BoxSet([0.0, 0.0], [1.0, 1.0])
+            approx_project_X_halfspace!(out, [0.5, 0.2], box,
+                                        [1.0, 1.0], -1.0, 1e-14,
+                                        p_buf, q_buf, scratch, out_prev;
+                                        maxiter = 20)
+            @test all(0.0 .<= out .<= 1.0)
         end
     end
 
@@ -1419,6 +1618,14 @@ end
             # could never achieve this regardless of iterate count.
             @test norm(sol.resid) < eps(Float64)
         end
+    end
+
+    # ========================================================================
+    # Files in examples/
+    # ========================================================================
+
+    @testset "Examples" begin
+        include("examples.jl")
     end
 
 end  # @testset "DFMethods.jl"

@@ -76,6 +76,7 @@ line searches obey the same contract.
 AbstractIterateUpdate
 SolodovSvaiterProjection
 DirectUpdate
+ProjectedUpdate
 HalpernUpdate
 update_iterate!
 DFMethods.init_state

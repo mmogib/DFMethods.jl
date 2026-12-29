@@ -60,7 +60,9 @@ Each call to the driver's `step!` performs the following six operations.
    [LineSearch.jl](https://github.com/SciML/LineSearch.jl), including
    the built-ins below). The default [`ResidualNormBacktrack`](@ref)
    performs Armijo backtracking with $\gamma_k = \|F(z_k)\|$ inside the
-   descent test; see [Extending](@ref) §1 for the contract.
+   descent test. The default iterate update needs
+   $-F(z_k)^\top d_k > 0$, which the built-ins ensure but others may not;
+   see [Extending](@ref) §1.
 
 5. **Trial point.** Form $z_k = w_k + \alpha_k d_k$ and evaluate $F(z_k)$.
    The default convergence criterion [`AbsResidualTol`](@ref) fires here
@@ -76,8 +78,13 @@ Each call to the driver's `step!` performs the following six operations.
      x_{k+1} = \tilde P_{X \cap H_k}\!\bigl(w_k - \lambda_k F(z_k);\ \epsilon_k\bigr),
      ```
      with $\lambda_k = F(z_k)^\top(w_k - z_k) / \|F(z_k)\|^2$ and
-     $\epsilon_k = \tfrac{1}{2}\zeta^2 \|\lambda_k F(z_k)\|^2$.
+     $\epsilon_k = \tfrac{1}{2}\zeta^2 \|\lambda_k F(z_k)\|^2$. The inexact
+     projection $\tilde P$ ends with a projection onto $X$, so
+     $x_{k+1} \in X$.
    - [`DirectUpdate`](@ref) sets $x_{k+1} = P_X(z_k)$.
+   - [`ProjectedUpdate`](@ref)`(; γ)` sets
+     $x_{k+1} = P_X\!\bigl(w_k - \gamma \lambda_k F(z_k)\bigr)$ with
+     $\gamma \in (0, 2)$, so every iterate lies in $X$.
    - [`HalpernUpdate`](@ref)`(β)` sets
      $x_{k+1} = P_X\!\bigl(\beta\, x_0 + (1-\beta)\, z_k\bigr)$ (with
      $\beta$ a scalar or a schedule $k \mapsto \beta(k)$).
@@ -91,7 +98,7 @@ Each call to the driver's `step!` performs the following six operations.
 | Search direction      | [`AbstractSearchDirection`](@ref)   | [`SpectralThreeTerm`](@ref)                                              |
 | Line search           | `LineSearch.AbstractLineSearchAlgorithm` | [`ConstantBacktrack`](@ref), [`ResidualNormBacktrack`](@ref), [`AdaptiveClampedBacktrack`](@ref) |
 | Inertial rule         | [`AbstractInertialRule`](@ref)      | [`Inertial`](@ref), [`NoInertial`](@ref)                                 |
-| Iterate update        | [`AbstractIterateUpdate`](@ref)     | [`SolodovSvaiterProjection`](@ref), [`DirectUpdate`](@ref), [`HalpernUpdate`](@ref) |
+| Iterate update        | [`AbstractIterateUpdate`](@ref)     | [`SolodovSvaiterProjection`](@ref), [`DirectUpdate`](@ref), [`ProjectedUpdate`](@ref), [`HalpernUpdate`](@ref) |
 | Stopping / observers  | [`AbstractCallback`](@ref)          | [`AbsResidualTol`](@ref), [`MaxIters`](@ref), [`HistoryCallback`](@ref), [`LoggingCallback`](@ref), … |
 
 The constraint set is a property of the **problem**, not the algorithm —

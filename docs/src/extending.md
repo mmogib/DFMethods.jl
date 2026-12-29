@@ -204,6 +204,25 @@ ResidualNormBacktrack(; σ=0.01, ρ=0.6)           # γ_k = ‖F(z)‖
 AdaptiveClampedBacktrack(; σ=0.01, ρ=0.6, lo=1e-4, Δ_init=10.0)
 ```
 
+Each allows at most `maxbt = 50` backtracks per iteration. Set the limit on
+the line search, or with `DFProjection(; maxbt)`, which takes precedence. For
+a custom line search, set it on the line search itself.
+
+The choice of $\gamma_k$ affects the worst-case bound on
+$\min_{i<k} \|F(x_i)\|$. Suppose $F$ is Lipschitz continuous with
+$F(x)^\top(x - x^*) \ge 0$ for all $x$, the direction satisfies the
+contract in §2, and the solver uses [`ProjectedUpdate`](@ref) with
+[`NoInertial`](@ref). Then:
+
+| Line search | Bound | Reason |
+|---|---|---|
+| [`ConstantBacktrack`](@ref) | $O(1/\sqrt{k})$ | each step reduces $\|x - x^*\|^2$ by at least a multiple of $\|F(x_k)\|^2$ |
+| [`AdaptiveClampedBacktrack`](@ref) | $O(1/\sqrt{k})$ | same, with a constant that shrinks with `lo` |
+| [`ResidualNormBacktrack`](@ref) (default) | $O(1/k^{1/4})$ | $\gamma_k \to 0$, so the reduction is only a multiple of $\|F(x_k)\|^4$ |
+
+These are upper bounds, not predictions of which one is faster on a given
+problem.
+
 ### Custom line search
 
 A user-defined line search subtypes `LineSearch.AbstractLineSearchAlgorithm`,
@@ -236,12 +255,32 @@ CommonSolve.solve!(cache::NonmonotoneCache, u, du)    = ...  # backtrack + histo
 
 The acceptance rule replaces the LHS reference value with the maximum
 ``\|F\|^2`` over the most recent `M` accepted residuals; monotone Armijo
-is recovered by `M = 1`. See `examples/nonmonotone_armijo.jl` for the
+is recovered by `M = 1`. The rule also requires the separation
+``-F(z)^\top d \ge \sigma \alpha \|d\|^2`` that the default iterate update
+relies on (see §3). See `examples/nonmonotone_armijo.jl` for the
 full runnable file.
 
-Line-search rules from the broader SciML ecosystem (e.g.
-`LineSearch.LiFukushimaLineSearch`) plug in directly via the same
-contract.
+### Line searches from LineSearch.jl
+
+The solver accepts any line search with this interface, but that does not
+mean the combination converges. [`SolodovSvaiterProjection`](@ref) (the
+default) and [`ProjectedUpdate`](@ref) need the separation
+``-F(z)^\top d > 0`` (see §3), and a line search written for other methods
+may not ensure it. `LineSearch.LiFukushimaLineSearch`, for example, only
+compares ``\|F(z)\|`` with ``\|F(w)\|``. With either of these updates it can
+move away from the solution and fail even on a strongly monotone problem. Do
+not combine them.
+
+[`DirectUpdate`](@ref) does not need the separation, so such a line search
+can be tried with it, but convergence is not guaranteed:
+
+```julia
+DFProjection(; linesearch = LineSearch.LiFukushimaLineSearch(),
+               iterate_update = DirectUpdate())
+```
+
+The trial points of a line search whose cache lacks the fields `z_cache`,
+`fu_cache` and `n_evals` are not counted in `sol.stats.nf`.
 
 ## 2. Search direction
 
@@ -325,17 +364,21 @@ The `ctx` NamedTuple here has 11 fields (`w`, `d`, `α`, `z`, `Fw`, `Fz`,
 `set`, `k`, `ζ`, `inner_maxiter`, `state`); see *Preliminaries* above for
 the full table and the per-iteration ordering.
 
-Three built-in strategies ship:
+Four built-in strategies ship:
 
 | Strategy                          | Update rule                                                  |
 |-----------------------------------|---------------------------------------------------------------|
 | [`SolodovSvaiterProjection`](@ref) (default) | $x_{k+1} = \tilde P_{X \cap H_k}(w - \lambda_k F(z);\, \varepsilon_k)$ |
 | [`DirectUpdate`](@ref)            | $x_{k+1} = P_X(z_k)$                                          |
+| [`ProjectedUpdate`](@ref)`(; γ)`  | $x_{k+1} = P_X(w - \gamma \lambda_k F(z))$, $\gamma \in (0, 2)$     |
 | [`HalpernUpdate`](@ref)`(β)`      | $x_{k+1} = \beta\, x_0 + (1-\beta)\, z_k$ (scalar or schedule) |
 
 `SolodovSvaiterProjection` implements the hyperplane projection scheme
-of [Solodov & Svaiter (1999)](https://doi.org/10.1137/S0363012997317475).
-`DirectUpdate` is the simplest baseline. `HalpernUpdate` admits both a
+of [Solodov & Svaiter (1999)](https://doi.org/10.1137/S0363012997317475),
+and finishes with a projection onto $X$ so that every iterate lies in $X$.
+`DirectUpdate` is the simplest baseline. `ProjectedUpdate` also keeps every
+iterate in $X$, with only one projection onto $X$ per iteration.
+`HalpernUpdate` admits both a
 constant $\beta$ and a callable schedule $k \mapsto \beta(k)$ such as
 $\beta(k) = 1/(k+2)$ for the classical
 [Halpern (1967)](https://doi.org/10.1090/S0002-9904-1967-11864-0)
@@ -410,6 +453,10 @@ end
 See `examples/mann_iteration.jl` for the full runnable file. The classical
 schedule `α_k = 1/(k + 2)` ([Mann 1953](https://doi.org/10.1090/S0002-9939-1953-0054846-3))
 plugs in as `MannIteration(k -> 1/(k + 2))`.
+
+An update can also wrap another one. See `examples/anderson_update.jl`,
+which adds Anderson acceleration to `ProjectedUpdate`. It does not help on
+every problem, so compare it with the plain update on yours.
 
 ## 4. Inertial rule
 

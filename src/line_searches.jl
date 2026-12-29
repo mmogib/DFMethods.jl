@@ -57,6 +57,43 @@ Base.@kwdef struct AdaptiveClampedBacktrack <: LineSearch.AbstractLineSearchAlgo
     maxbt::Int     = 50
 end
 
+# ─── Backtrack limit set through DFProjection(; maxbt) ──────────────────────
+
+# The line search's own limit, or `nothing` if it has none.
+_own_maxbt(ls) = hasproperty(ls, :maxbt) ? ls.maxbt : nothing
+
+# Line search with its limit replaced by `maxbt`; `nothing` keeps its own.
+_with_maxbt(ls::LineSearch.AbstractLineSearchAlgorithm, ::Nothing) = ls
+
+function _with_maxbt(ls::ConstantBacktrack, maxbt::Int)
+    _check_maxbt(maxbt)
+    return ConstantBacktrack(; σ = ls.σ, ρ = ls.ρ, maxbt)
+end
+
+function _with_maxbt(ls::ResidualNormBacktrack, maxbt::Int)
+    _check_maxbt(maxbt)
+    return ResidualNormBacktrack(; σ = ls.σ, ρ = ls.ρ, maxbt)
+end
+
+function _with_maxbt(ls::AdaptiveClampedBacktrack, maxbt::Int)
+    _check_maxbt(maxbt)
+    return AdaptiveClampedBacktrack(; σ = ls.σ, ρ = ls.ρ, lo = ls.lo,
+                                      Δ_init = ls.Δ_init, maxbt)
+end
+
+# Other line searches: we cannot rebuild an arbitrary type, so say so.
+function _with_maxbt(ls::LineSearch.AbstractLineSearchAlgorithm, maxbt::Int)
+    _check_maxbt(maxbt)
+    maxbt == _own_maxbt(ls) ||
+        @warn("DFProjection: `maxbt` applies only to the built-in line searches " *
+              "and is ignored for $(nameof(typeof(ls))). Set the limit on the " *
+              "line search itself.")
+    return ls
+end
+
+_check_maxbt(maxbt::Int) = maxbt >= 0 ||
+    throw(ArgumentError("DFProjection: need maxbt ≥ 0, got $maxbt"))
+
 # ─── Cache structs ──────────────────────────────────────────────────────────
 # Common shape: callable F closure, algorithm config, scratch vectors, and
 # the n_evals counter that DFProjection reads.
